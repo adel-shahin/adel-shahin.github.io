@@ -104,3 +104,5 @@ footer.site-foot{background:var(--green); color:#cfe0d8; margin-top:30px; border
   nav.main{width:100%; margin-inline-start:0; justify-content:space-between}
   nav.main a{padding:8px 10px; font-size:.88rem}
 }
+.search svg{flex:0 0 17px; color:#7b8a82}
+.ico svg{display:block}
