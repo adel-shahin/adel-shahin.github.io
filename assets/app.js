@@ -18,6 +18,18 @@ function embed(id) {
   return `https://www.youtube-nocookie.com/embed/${id}`;
 }
 
+// A video plays from YouTube when it has a youtube id, or straight from a
+// hosted file (videos/<name>.mp4) when it has "file" instead.
+function playerHTML(v) {
+  if (v.youtube) {
+    return `<iframe src="${embed(v.youtube)}" title="${v.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy"></iframe>`;
+  }
+  if (v.file) {
+    return `<video controls playsinline preload="metadata"${v.thumb ? ` poster="${v.thumb}"` : ""} src="${v.file}"></video>`;
+  }
+  return "";
+}
+
 function cardHTML(v) {
   const thumb = v.thumb || (v.youtube ? `https://i.ytimg.com/vi/${v.youtube}/hqdefault.jpg` : "");
   return `<a class="card" href="video.html?v=${encodeURIComponent(v.id)}">
@@ -42,7 +54,7 @@ function renderToday(el, videos) {
     return;
   }
   el.innerHTML = `<div class="today-grid">
-    <div class="player"><iframe src="${embed(v.youtube)}" title="${v.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy"></iframe></div>
+    <div class="player">${playerHTML(v)}</div>
     <div class="today-meta">
       <div class="tags">${v.grade ? `<span class="tag">${v.grade}</span>` : ""}${v.topic ? `<span class="tag">${v.topic}</span>` : ""}</div>
       <h3>${v.title}</h3>
@@ -108,7 +120,7 @@ async function initPage() {
       box.innerHTML = emptyHTML;
     } else {
       document.title = `${v.title} | صقر اللغة العربية`;
-      box.innerHTML = `<div class="player" style="margin-bottom:18px"><iframe src="${embed(v.youtube)}" title="${v.title}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe></div>
+      box.innerHTML = `<div class="player" style="margin-bottom:18px">${playerHTML(v)}</div>
         <div class="tags">${v.grade ? `<span class="tag">${v.grade}</span>` : ""}${v.topic ? `<span class="tag">${v.topic}</span>` : ""}</div>
         <h1 style="font-size:clamp(1.5rem,3.4vw,2.1rem)">${v.title}</h1>
         <p class="date">${fmtDate(v.date)}</p>
