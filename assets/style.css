@@ -90,7 +90,7 @@ section{padding:38px 0}
 
 /* filters */
 .tools{display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:18px}
-.search{flex:1 1 260px; display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:10px 16px}
+.search{flex:1 1 220px; max-width:380px; display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:10px 16px}
 .search input{border:0; outline:0; font:inherit; width:100%; background:transparent}
 .chip{border:1px solid var(--line); background:#fff; color:#3c4742; border-radius:999px; padding:8px 14px; font:inherit; font-size:.9rem; cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--green); border-color:var(--green); color:#fff}
@@ -112,3 +112,29 @@ footer.site-foot{background:var(--green); color:#cfe0d8; margin-top:30px; border
 .ico svg{display:block}
 
 .player video{width:100%;height:100%;object-fit:contain;background:#000}
+
+/* --- إضافات: مشغّل mp4 وصفحة الفيديو --- */
+.player video{width:100%; height:100%; object-fit:contain; background:#000; display:block}
+.empty-player{display:grid; place-items:center; color:#9fb4ab; font-size:.95rem; background:#0d3b2e; text-align:center; padding:0 12px}
+.thumb-ph{position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  background:radial-gradient(420px 220px at 70% -10%, rgba(200,162,39,.30), transparent 60%), linear-gradient(160deg,#12513e,#0d3b2e)}
+.thumb-ph img{width:46px; height:46px; opacity:.9}
+.thumb-ph span{font-size:.82rem; color:var(--gold-soft); font-weight:700}
+.card .thumb .play{font-size:1.9rem; opacity:.92}
+.dur{position:absolute; inset-inline-start:8px; bottom:8px; background:rgba(0,0,0,.62); color:#fff; font-size:.72rem;
+  padding:1px 7px; border-radius:6px; direction:ltr; font-variant-numeric:tabular-nums}
+.single-title{font-size:clamp(1.5rem,3.4vw,2.1rem); margin:.1em 0 .2em}
+.single-sum{max-width:70ch; color:#3c4742}
+.actions{display:flex; gap:10px; flex-wrap:wrap; margin:16px 0 6px}
+.actions .btn{font-size:.9rem; padding:10px 16px; cursor:pointer; background:transparent}
+.stepnav{display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap; margin:22px 0 6px;
+  border-top:1px solid var(--line); padding-top:14px; font-size:.92rem}
+.stepnav a{color:var(--green); font-weight:700; max-width:48%}
+.stepnav a:hover{color:var(--gold)}
+@media (max-width:520px){
+  .stepnav a{max-width:100%}
+  .actions .btn{flex:1 1 auto; justify-content:center}
+  .card h3{font-size:1rem}
+}
+
+.chips-row{display:flex; gap:8px; flex-wrap:wrap}
