@@ -1,13 +1,14 @@
 /* صفحة الامتحان — صقر اللغة العربية — الأستاذ عادل شاهين
-   كل الإعدادات والأسئلة في data/exams.json. مفيش أي سؤال أو إجابة في الكود. */
+   كل الإعدادات والأسئلة في data/exams.json. مفيش أي سؤال في الكود. */
 
 const appEl = () => document.getElementById("app");
-const $ = (sel, root = document) => root.querySelector(sel);
+const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const LETTERS = ["أ", "ب", "ج", "د", "هـ", "و", "ز"];
 const UNLOCK_KEY = "exam-unlocked-v1";
+const DRAFT_KEY = "exam-draft-v1";
+const WA_NUMBER = "201286736714";
 
-const S = { cfg: {}, exams: [], exam: null, answers: {}, order: [], idx: 0, tries: 0 };
+const S = { cfg: {}, exams: [], exam: null, answers: {}, name: "", tries: 0, activeBranch: 0 };
 
 /* ---------- أدوات ---------- */
 function normCode(v) {
@@ -17,31 +18,32 @@ function normCode(v) {
     .replace(/\s+/g, "")
     .toLowerCase();
 }
-
 async function sha256(text) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
-function shuffle(arr) {
-  const a = arr.slice();
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
 const hasCode = () => Boolean(S.cfg.passcode || S.cfg.passcodeSha256);
-
 async function codeOk(v) {
   if (S.cfg.passcodeSha256) return (await sha256(v)) === String(S.cfg.passcodeSha256).trim().toLowerCase();
   return normCode(S.cfg.passcode) === v;
 }
+const qKey = (b, l, q) => `${b}:${l}:${q}`;
+const totalQuestions = () => (S.exam ? S.exam.branches.reduce((n, b) => n + b.lessons.reduce((m, l) => m + l.questions.length, 0), 0) : 0);
+const answeredCount = () => Object.keys(S.answers).filter((k) => String(S.answers[k] || "").trim()).length;
 
-function examList() {
-  return (S.exams || []).filter((x) => x && x.active !== false && Array.isArray(x.questions) && x.questions.length);
+function saveDraft() {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ examId: S.exam && S.exam.id, name: S.name, answers: S.answers, ts: Date.now() }));
+  } catch (e) {}
 }
+function loadDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+    if (d && d.examId && S.exam && d.examId === S.exam.id) return d;
+  } catch (e) {}
+  return null;
+}
+function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch (e) {} }
 
 /* ---------- التحميل ---------- */
 async function init() {
@@ -56,61 +58,52 @@ async function init() {
     return;
   }
   S.cfg = data.settings || {};
-  S.exams = examList();
+  S.exams = (data.exams || []).filter((x) => x && x.active !== false && Array.isArray(x.branches) && x.branches.length);
   if (!S.exams.length) {
     appEl().innerHTML = `<div class="exam-wrap"><div class="empty"><strong>مفيش امتحان متاح دلوقتي</strong>
-      الامتحانات بتظهر هنا أول ما الأستاذ يفتحها. اسأله لو المفروض يكون فيه امتحان.</div></div>`;
+      الامتحانات بتظهر هنا أول ما الأستاذ يفتحها.</div></div>`;
     return;
   }
-  const unlocked = !hasCode() || sessionStorage.getItem(UNLOCK_KEY) === "1";
-  if (unlocked) startFlow();
+  if (!hasCode() || sessionStorage.getItem(UNLOCK_KEY) === "1") startFlow();
   else renderGate();
 }
 
-/* ---------- شاشة الرقم السري ---------- */
+/* ---------- الرقم السري ---------- */
 function renderGate() {
-  const demo = S.cfg.demoNotice
-    ? `<div class="notice">${esc(S.cfg.demoNotice)}</div>`
-    : "";
-  appEl().innerHTML = `<div class="exam-wrap">
-    <div class="exam-card gate">
+  const demo = S.cfg.demoNotice ? `<div class="notice">${esc(S.cfg.demoNotice)}</div>` : "";
+  appEl().innerHTML = `<div class="exam-wrap"><div class="exam-card gate">
       <div class="gate-ico" aria-hidden="true">🔒</div>
       <h2>الامتحان محتاج رقم سري</h2>
-      <p class="gate-sub">اكتب الرقم اللي خدته من الأستاذ عادل عشان تبدأ.</p>
+      <p class="gate-sub">اكتب اسمك والرقم اللي خدته من الأستاذ عادل عشان تبدأ.</p>
       <form id="gate-form" novalidate>
-        <label class="sr-only" for="code">الرقم السري</label>
-        <input id="code" name="code" type="password" inputmode="numeric" dir="ltr" autocomplete="off"
-               spellcheck="false" placeholder="••••" aria-describedby="gate-err">
+        <label class="field"><span>اسمك</span>
+          <input id="student" type="text" autocomplete="name" placeholder="اكتب اسمك بالكامل"></label>
+        <label class="field"><span>الرقم السري</span>
+          <input id="code" type="password" inputmode="numeric" dir="ltr" autocomplete="off" spellcheck="false" placeholder="••••" aria-describedby="gate-err"></label>
         <button class="btn btn-gold gate-btn" type="submit">ادخل الامتحان</button>
       </form>
       <p class="err" id="gate-err" role="alert" aria-live="polite"></p>
       ${demo}
-    </div>
-  </div>`;
-
-  const form = $("#gate-form");
-  const input = $("#code");
-  const err = $("#gate-err");
-  input.focus();
-
-  form.addEventListener("submit", async (e) => {
+    </div></div>`;
+  const input = $("#code"), nameIn = $("#student"), err = $("#gate-err");
+  nameIn.focus();
+  $("#gate-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const v = normCode(input.value);
     if (!v) { err.textContent = "اكتب الرقم السري الأول."; input.focus(); return; }
     let ok = false;
     try { ok = await codeOk(v); } catch { ok = false; }
-    if (ok) {
-      sessionStorage.setItem(UNLOCK_KEY, "1");
-      startFlow();
-      return;
+    if (!ok) {
+      S.tries += 1;
+      err.textContent = S.tries >= 3
+        ? "الرقم مش صح. لو الرقم مش معاك، كلّم الأستاذ عادل على 01286736714."
+        : "الرقم السري مش صح. جرّب تاني.";
+      input.classList.add("shake"); setTimeout(() => input.classList.remove("shake"), 450);
+      input.select(); return;
     }
-    S.tries += 1;
-    err.textContent = S.tries >= 3
-      ? "الرقم مش صح. لو الرقم مش معاك، كلّم الأستاذ عادل على 01286736714."
-      : "الرقم السري مش صح. جرّب تاني.";
-    input.classList.add("shake");
-    setTimeout(() => input.classList.remove("shake"), 450);
-    input.select();
+    S.name = nameIn.value.trim();
+    sessionStorage.setItem(UNLOCK_KEY, "1");
+    startFlow();
   });
 }
 
@@ -119,215 +112,220 @@ function startFlow() {
   if (S.exams.length === 1) return startExam(S.exams[0]);
   appEl().innerHTML = `<div class="exam-wrap"><div class="exam-card">
     <h2>اختار الامتحان</h2>
-    <p class="gate-sub">في أكتر من امتحان متاح. اختار اللي الأستاذ قال عليه.</p>
-    <div class="exam-list">
-      ${S.exams.map((x, i) => `<button type="button" class="exam-item" data-exam="${i}">
-        <span class="exam-item-t"><b>${esc(x.title || "امتحان")}</b>
-        <small>${[x.grade, x.topic].filter(Boolean).map(esc).join(" · ")}</small></span>
-        <span class="exam-item-n">${x.questions.length} سؤال</span>
+    <div class="exam-list" style="display:grid;gap:10px;margin-top:14px">
+      ${S.exams.map((x, i) => `<button type="button" class="tab" data-exam="${i}" style="text-align:right;padding:14px 16px">
+        <b>${esc(x.title || "امتحان")}</b> <span class="tcount">${x.branches.reduce((n, b) => n + b.lessons.reduce((m, l) => m + l.questions.length, 0), 0)} سؤال</span>
       </button>`).join("")}
-    </div>
-  </div></div>`;
-  document.querySelectorAll("[data-exam]").forEach((b) =>
-    b.addEventListener("click", () => startExam(S.exams[Number(b.dataset.exam)]))
-  );
+    </div></div></div>`;
+  document.querySelectorAll("[data-exam]").forEach((b) => b.addEventListener("click", () => startExam(S.exams[Number(b.dataset.exam)])));
 }
 
-/* ---------- بدء الامتحان ---------- */
 function startExam(exam) {
   S.exam = exam;
-  S.answers = {};
-  S.idx = 0;
-  let order = exam.questions.map((q) => {
-    let opts = (q.options || []).map((text, idx) => ({ text, idx }));
-    if (S.cfg.shuffleOptions) opts = shuffle(opts);
-    return { q: q.q, explain: q.explain || "", opts, answerPos: opts.findIndex((o) => o.idx === Number(q.answer)) };
-  });
-  if (S.cfg.shuffleQuestions) order = shuffle(order);
-  S.order = order;
-  renderQuiz();
-}
-
-function answeredCount() {
-  return S.order.reduce((n, _, i) => n + (S.answers[i] !== undefined ? 1 : 0), 0);
+  S.answers = {}; S.activeBranch = 0;
+  const d = loadDraft();
+  if (d) { S.answers = d.answers || {}; if (!S.name && d.name) S.name = d.name; }
+  renderExam();
+  if (d && Object.keys(S.answers).length) {
+    const n = answeredCount();
+    setTimeout(() => alert(`استكملت ${n} إجابة كنت كاتبها قبل كده على الجهاز ده.`), 100);
+  }
 }
 
 /* ---------- شاشة الأسئلة ---------- */
-function renderQuiz() {
+function renderExam() {
   const e = S.exam;
+  const tabs = e.branches.map((b, i) => {
+    const n = b.lessons.reduce((m, l) => m + l.questions.length, 0);
+    const done = b.lessons.reduce((m, l, li) => m + l.questions.filter((q, qi) => String(S.answers[qKey(i, li, qi)] || "").trim()).length, 0);
+    return `<button type="button" class="tab" role="tab" aria-selected="${i === S.activeBranch}" data-branch="${i}">
+      <b>${esc(b.name)}</b><span class="tcount">${done}/${n}</span></button>`;
+  }).join("");
+
   appEl().innerHTML = `<div class="exam-wrap">
     <div class="exam-head">
       <div>
         <h2>${esc(e.title || "امتحان")}</h2>
-        <div class="tags">${e.grade ? `<span class="tag">${esc(e.grade)}</span>` : ""}${e.topic ? `<span class="tag">${esc(e.topic)}</span>` : ""}</div>
+        <div class="exam-meta">${esc(e.grade || "")}${S.name ? ` · ${esc(S.name)}` : ""}</div>
       </div>
       <button type="button" class="linkbtn" id="lock">اقفل</button>
     </div>
-    <div class="bar" aria-hidden="true"><span id="bar-fill"></span></div>
-    <div class="prog-txt"><span id="prog-count" aria-live="polite"></span><span id="qnum"></span></div>
-    <div class="qcard" id="qbox"></div>
-    <div class="qnav">
-      <button type="button" class="btn btn-line" id="prev">السؤال اللي فات</button>
-      <button type="button" class="btn btn-line" id="next">السؤال اللي بعده</button>
-    </div>
-    <div class="dots" id="dots"></div>
-    <div class="submitbar" id="submitbar">
+    <div class="tabs" role="tablist">${tabs}</div>
+    <div id="branches"></div>
+    <div class="progressbar"><div class="wrap pb-in">
+      <div class="pb-txt">جاوبت <b id="pb-done">0</b> من <b id="pb-total">0</b></div>
+      <div class="bar"><span id="pb-fill"></span></div>
       <button type="button" class="btn btn-gold" id="submit">سلّم الامتحان</button>
-      <span class="submit-hint">مش هتشوف الإجابات الصح غير بعد التسليم.</span>
-    </div>
+    </div></div>
   </div>`;
 
-  $("#lock").addEventListener("click", () => {
-    sessionStorage.removeItem(UNLOCK_KEY);
-    S.exam = null;
-    renderGate();
-  });
-  $("#prev").addEventListener("click", () => go(S.idx - 1));
-  $("#next").addEventListener("click", () => go(S.idx + 1));
+  $("#lock").addEventListener("click", () => { sessionStorage.removeItem(UNLOCK_KEY); S.exam = null; renderGate(); });
   $("#submit").addEventListener("click", askSubmit);
+  document.querySelectorAll("[data-branch]").forEach((t) => t.addEventListener("click", () => {
+    S.activeBranch = Number(t.dataset.branch); renderExam(); window.scrollTo({ top: 0, behavior: "smooth" });
+  }));
 
-  $("#qbox").addEventListener("click", (ev) => {
-    const btn = ev.target.closest("[data-opt]");
-    if (!btn) return;
-    S.answers[S.idx] = Number(btn.dataset.opt);
-    drawQuestion();
-    updateProgress();
+  const box = $("#branches");
+  const b = e.branches[S.activeBranch];
+  box.innerHTML = b.lessons.map((l, li) => `
+    <section class="lesson">
+      <h3>${esc(l.title || "")}</h3>
+      ${l.questions.map((q, qi) => {
+        const k = qKey(S.activeBranch, li, qi);
+        const val = S.answers[k] || "";
+        return `<article class="q">
+          <div class="q-top"><span class="q-n">${q.n != null ? esc(q.n) : qi + 1}</span>${q.week ? `<span class="q-week">${esc(q.week)}</span>` : ""}</div>
+          <p class="q-text">${esc(q.text || "")}</p>
+          ${q.passage ? `<div class="passage">${esc(q.passage)}</div>` : ""}
+          ${q.table ? `<ul class="table-lines">${q.table.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
+          ${q.options ? `<ul class="opts-list">${q.options.map((o) => `<li>${esc(o)}</li>`).join("")}</ul>` : ""}
+          ${q.text2 ? `<p class="q-text">${esc(q.text2)}</p>` : ""}
+          <textarea data-k="${k}" rows="3" placeholder="اكتب إجابتك هنا">${esc(val)}</textarea>
+          ${q.unclear ? `<p class="q-unclear">* كلمات غير واضحة في الأصل: ${q.unclear.map(esc).join(" — ")}</p>` : ""}
+        </article>`;
+      }).join("")}
+    </section>`).join("");
+
+  box.querySelectorAll("textarea").forEach((ta) => {
+    ta.addEventListener("input", () => {
+      const k = ta.dataset.k;
+      if (ta.value.trim()) S.answers[k] = ta.value; else delete S.answers[k];
+      ta.classList.toggle("filled", Boolean(ta.value.trim()));
+      saveDraft(); updateProgress();
+    });
+    if (ta.value.trim()) ta.classList.add("filled");
+    ta.style.height = "auto";
+    ta.style.height = Math.min(320, Math.max(88, ta.scrollHeight + 4)) + "px";
+    ta.addEventListener("input", () => { ta.style.height = "auto"; ta.style.height = Math.min(320, Math.max(88, ta.scrollHeight + 4)) + "px"; });
   });
-
-  $("#dots").addEventListener("click", (ev) => {
-    const d = ev.target.closest("[data-jump]");
-    if (d) go(Number(d.dataset.jump));
-  });
-
-  drawQuestion();
   updateProgress();
-}
-
-function go(i) {
-  if (i < 0 || i >= S.order.length) return;
-  S.idx = i;
-  drawQuestion();
-  updateProgress();
-  const box = $("#qbox");
-  if (box) box.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function drawQuestion() {
-  const q = S.order[S.idx];
-  const chosen = S.answers[S.idx];
-  $("#qbox").innerHTML = `
-    <div class="q-num">سؤال ${S.idx + 1}</div>
-    <p class="q-text">${esc(q.q)}</p>
-    <div class="opts" role="group" aria-label="الاختيارات">
-      ${q.opts.map((o, i) => `<button type="button" class="opt" data-opt="${i}" aria-pressed="${chosen === i}">
-        <span class="opt-letter" aria-hidden="true">${LETTERS[i] || i + 1}</span>
-        <span class="opt-txt">${esc(o.text)}</span>
-      </button>`).join("")}
-    </div>`;
 }
 
 function updateProgress() {
-  const total = S.order.length;
-  const done = answeredCount();
-  const fill = $("#bar-fill");
-  if (fill) fill.style.width = total ? `${(done / total) * 100}%` : "0";
-  const pc = $("#prog-count");
-  if (pc) pc.innerHTML = `جاوبت <b>${done}</b> من ${total}`;
-  const qn = $("#qnum");
-  if (qn) qn.textContent = `سؤال ${S.idx + 1} من ${total}`;
-  const dots = $("#dots");
-  if (dots) {
-    dots.innerHTML = S.order.map((_, i) => {
-      const cls = ["dot"];
-      if (S.answers[i] !== undefined) cls.push("answered");
-      if (i === S.idx) cls.push("now");
-      return `<button type="button" class="${cls.join(" ")}" data-jump="${i}" aria-label="سؤال ${i + 1}" aria-current="${i === S.idx}">${i + 1}</button>`;
-    }).join("");
+  const total = totalQuestions(), done = answeredCount();
+  const d = $("#pb-done"), t = $("#pb-total"), f = $("#pb-fill");
+  if (d) d.textContent = done;
+  if (t) t.textContent = total;
+  if (f) f.style.width = total ? `${(done / total) * 100}%` : "0";
+  if (S.exam) {
+    document.querySelectorAll("[data-branch]").forEach((tab) => {
+      const i = Number(tab.dataset.branch), b = S.exam.branches[i];
+      const n = b.lessons.reduce((m, l) => m + l.questions.length, 0);
+      const bd = b.lessons.reduce((m, l, li) => m + l.questions.filter((q, qi) => String(S.answers[qKey(i, li, qi)] || "").trim()).length, 0);
+      const c = tab.querySelector(".tcount"); if (c) c.textContent = `${bd}/${n}`;
+    });
   }
-  const prev = $("#prev"), next = $("#next");
-  if (prev) prev.disabled = S.idx === 0;
-  if (next) next.disabled = S.idx === total - 1;
 }
 
 /* ---------- التسليم ---------- */
 function askSubmit() {
-  const missing = S.order.length - answeredCount();
-  if (!missing) return finish();
-  const bar = $("#submitbar");
-  bar.innerHTML = `<div class="confirm">
-    <p>لسه ${missing} سؤال مش جاوبت عليهم. تسلّم كده خلاص؟</p>
-    <div class="btns">
-      <button type="button" class="btn btn-gold" id="yes">أيوه، سلّم</button>
-      <button type="button" class="btn btn-line" id="no">رجّعني أحلّهم</button>
-    </div>
-  </div>`;
-  $("#yes").addEventListener("click", finish);
-  $("#no").addEventListener("click", () => {
-    const first = S.order.findIndex((_, i) => S.answers[i] === undefined);
-    renderQuiz();
-    if (first > -1) go(first);
-  });
+  const missing = totalQuestions() - answeredCount();
+  if (!missing) return renderReview();
+  if (confirm(`لسه ${missing} سؤال مش جاوبت عليهم. تسلّم كده خلاص؟`)) renderReview();
 }
 
-function finish() {
-  const total = S.order.length;
-  let correct = 0;
-  const wrong = [];
-  S.order.forEach((q, i) => {
-    const a = S.answers[i];
-    if (a !== undefined && a === q.answerPos) correct += 1;
-    else wrong.push({ q, i, chosen: a });
+function answersText() {
+  const lines = [];
+  const e = S.exam;
+  lines.push(`إجابات امتحان: ${e.title || ""}`);
+  if (e.grade) lines.push(e.grade);
+  if (S.name) lines.push(`الاسم: ${S.name}`);
+  lines.push(`التاريخ: ${new Date().toLocaleDateString("ar-EG")}`);
+  lines.push("");
+  e.branches.forEach((b, bi) => {
+    const bn = b.lessons.reduce((m, l) => m + l.questions.length, 0);
+    lines.push(`== ${b.name} (${bn} سؤال) ==`);
+    b.lessons.forEach((l, li) => {
+      lines.push(`-- ${l.title || ""} --`);
+      l.questions.forEach((q, qi) => {
+        const a = String(S.answers[qKey(bi, li, qi)] || "").trim();
+        lines.push(`${q.n != null ? q.n : qi + 1}) ${String(q.text || "").replace(/\n/g, " ")}`);
+        lines.push(`   الإجابة: ${a || "(لم يجب)"}`);
+      });
+    });
+    lines.push("");
   });
-  const pct = total ? Math.round((correct / total) * 100) : 0;
-  const band = pct >= 85 ? "ممتاز" : pct >= 70 ? "جيد جدًا" : pct >= 50 ? "مقبول" : "محتاج مراجعة";
-  const note = pct >= 85
-    ? "شغل نضيف. راجع الأخطاء البسيطة اللي فاتت عليك وخلاص."
-    : pct >= 50
-      ? "أساسك موجود، بس فيه نقط محتاجة مراجعة. بص على الأسئلة اللي تحت."
-      : "متزعلش، دي بداية بس. اقرأ الإجابات الصح تحت وراجع الدرس تاني.";
+  return lines.join("\n");
+}
 
-  const review = wrong.length
-    ? `<div class="review">
-        <h3>الأسئلة اللي غلطت فيها (${wrong.length})</h3>
-        <p class="review-sub">الإجابة الصح مكتوبة تحت كل سؤال.</p>
-        ${wrong.map(({ q, i, chosen }) => `<div class="rev-item">
-          <div class="rev-q"><span class="rev-n">${i + 1}</span>${esc(q.q)}</div>
-          <div class="rev-line bad">إجابتك: ${chosen === undefined ? "مش جاوبت" : esc(q.opts[chosen] ? q.opts[chosen].text : "—")}</div>
-          <div class="rev-line good">الصح: ${q.answerPos > -1 && q.opts[q.answerPos] ? esc(q.opts[q.answerPos].text) : "—"}</div>
-          ${q.explain ? `<div class="rev-exp">${esc(q.explain)}</div>` : ""}
-        </div>`).join("")}
-      </div>`
-    : `<div class="all-right" style="margin-top:20px">كل الإجابات صح. تمام يا بطل 👏</div>`;
+function renderReview() {
+  const e = S.exam, total = totalQuestions(), done = answeredCount();
+  const branchBlocks = e.branches.map((b, bi) => {
+    const bn = b.lessons.reduce((m, l) => m + l.questions.length, 0);
+    const bd = b.lessons.reduce((m, l, li) => m + l.questions.filter((q, qi) => String(S.answers[qKey(bi, li, qi)] || "").trim()).length, 0);
+    return `<div class="rev-branch">
+      <h3>${esc(b.name)} — ${bd}/${bn}</h3>
+      ${b.lessons.map((l, li) => l.questions.map((q, qi) => {
+        const a = String(S.answers[qKey(bi, li, qi)] || "").trim();
+        return `<div class="rev-item"><b>${esc(b.name)} · ${q.n != null ? esc(q.n) : qi + 1})</b> ${esc(String(q.text || "").slice(0, 120))}
+          <div class="${a ? "ans" : "noans"}">${a ? esc(a) : "— لم تجب —"}</div></div>`;
+      }).join("")).join("")}
+    </div>`;
+  }).join("");
 
-  const another = S.exams.length > 1 ? `<button type="button" class="btn btn-line" id="other">امتحان تاني</button>` : "";
-
-  appEl().innerHTML = `<div class="exam-wrap">
-    <div class="exam-card">
-      <div class="result-top">
-        <h2>${esc(S.exam.title || "امتحان")}</h2>
-        <div class="score">${correct}<small> / ${total}</small></div>
-        <div class="score-of">درجتك ${correct} من ${total} — ${pct}%</div>
-        <div class="band">${band}</div>
-        <p class="result-note">${note}</p>
-      </div>
-      ${review}
-      <div class="result-actions">
-        <button type="button" class="btn btn-gold" id="again">أعد المحاولة</button>
-        ${another}
-        <a class="btn btn-line" href="index.html">رجوع للمنصة</a>
-      </div>
+  appEl().innerHTML = `<div class="exam-wrap"><div class="exam-card">
+    <div class="rev-head">
+      <h2>مراجعة إجاباتك قبل الإرسال</h2>
+      <div class="exam-meta">${esc(e.title || "")}${S.name ? ` · ${esc(S.name)}` : ""}</div>
     </div>
-  </div>`;
+    <div class="rev-stats">
+      <div class="stat"><b>${done}</b><small>جاوبت</small></div>
+      <div class="stat"><b>${total - done}</b><small>فاضل</small></div>
+      <div class="stat"><b>${total}</b><small>إجمالي الأسئلة</small></div>
+    </div>
+    <div class="rev-note"><b>مهم:</b> إجاباتك مش بتتحفظ على الموقع. لازم تبعتهم للأستاذ على واتساب أو تنسخهم، قبل ما تقفل الصفحة.</div>
+    ${branchBlocks}
+    <div class="rev-actions">
+      <button type="button" class="btn btn-gold" id="wa">ابعت إجاباتك على واتساب</button>
+      <button type="button" class="btn btn-line" id="copy">انسخ الإجابات</button>
+      <button type="button" class="btn btn-line" id="dl">نزّل الإجابات كملف</button>
+      <button type="button" class="btn btn-line" id="back">رجّعني أعدّل</button>
+    </div>
+    <p class="copied" id="copied" aria-live="polite"></p>
+  </div></div>`;
 
-  $("#again").addEventListener("click", () => startExam(S.exam));
-  const o = $("#other");
-  if (o) o.addEventListener("click", renderPickerReset);
+  $("#back").addEventListener("click", renderExam);
+  $("#copy").addEventListener("click", async () => {
+    const ok = await copyText(answersText());
+    $("#copied").textContent = ok ? "الإجابات اتنسخت. الصقها في واتساب عند الأستاذ." : "المتصفح مش سامح بالنسخ — استخدم زرار التحميل.";
+  });
+  $("#dl").addEventListener("click", () => {
+    const blob = new Blob([answersText()], { type: "text/plain;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `إجابات-${(S.name || "طالب").replace(/\s+/g, "-")}.txt`;
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  $("#wa").addEventListener("click", async () => {
+    const body = answersText();
+    const head = `إجاباتي — ${e.title || "امتحان"}${S.name ? ` — ${S.name}` : ""} — جاوبت ${done} من ${total}.`;
+    let url;
+    if (encodeURIComponent(head + "\n\n" + body).length <= 1700) {
+      url = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(head + "\n\n" + body)}`;
+    } else {
+      await copyText(body);
+      url = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(head + "\n\n(الإجابات كلها اتنسخت على جهازك — اضغط لصق هنا وابعتهم.)")}`;
+      $("#copied").textContent = "الإجابات اتنسخت كلها. الصقها في الشات اللي فتح دلوقتي وابعت.";
+    }
+    window.open(url, "_blank", "noopener");
+  });
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-function renderPickerReset() {
-  S.exam = null;
-  startFlow();
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy"); ta.remove(); return ok;
+    } catch (e2) { return false; }
+  }
 }
+
+window.addEventListener("beforeunload", (ev) => {
+  if (S.exam && answeredCount() > 0) { ev.preventDefault(); ev.returnValue = ""; }
+});
 
 document.addEventListener("DOMContentLoaded", init);
