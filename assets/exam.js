@@ -248,6 +248,22 @@ function answersText() {
   return lines.join("\n");
 }
 
+function answersTextCompact() {
+  const e = S.exam, lines = [];
+  e.branches.forEach((b, bi) => {
+    b.lessons.forEach((l, li) => {
+      l.questions.forEach((q, qi) => {
+        const a = String(S.answers[qKey(bi, li, qi)] || "").trim();
+        if (!a) return;
+        const qt = String(q.text || "").replace(/\n/g, " ");
+        lines.push(`${b.name} · ${q.n != null ? q.n : qi + 1}) ${qt.slice(0, 110)}`);
+        lines.push(`   ${a}`);
+      });
+    });
+  });
+  return lines.join("\n");
+}
+
 function renderReview() {
   const e = S.exam, total = totalQuestions(), done = answeredCount();
   const branchBlocks = e.branches.map((b, bi) => {
@@ -297,13 +313,13 @@ function renderReview() {
     document.body.appendChild(a); a.click(); a.remove();
   });
   $("#wa").addEventListener("click", async () => {
-    const body = answersText();
+    const body = answersTextCompact() || answersText();
     const head = `إجاباتي — ${e.title || "امتحان"}${S.name ? ` — ${S.name}` : ""} — جاوبت ${done} من ${total}.`;
     let url;
     if (encodeURIComponent(head + "\n\n" + body).length <= 1700) {
       url = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(head + "\n\n" + body)}`;
     } else {
-      await copyText(body);
+      await copyText(answersText());
       url = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(head + "\n\n(الإجابات كلها اتنسخت على جهازك — اضغط لصق هنا وابعتهم.)")}`;
       $("#copied").textContent = "الإجابات اتنسخت كلها. الصقها في الشات اللي فتح دلوقتي وابعت.";
     }
